@@ -371,12 +371,12 @@
 
   <script>
     /**
-     * Optional hardcoded Supabase credentials.
-     * Leave blank to configure from the "Local Only / Supabase Live" pill in the header.
+     * Pre-configured Supabase credentials (safe public client key).
+     * Can also be overridden in the UI via the header sync status pill.
      */
     const SUPABASE_DEFAULT_CONFIG = {
-      url: '',
-      anonKey: '',
+      url: 'https://oqeefbquvbaaehibhoyf.supabase.co',
+      anonKey: 'sb_publishable_G8zd_4RbECO1qN4VetO1ig_PQM27vMG',
       workspaceKey: 'default',
     };
 
@@ -615,6 +615,9 @@
         const raw = localStorage.getItem(SUPABASE_CONFIG_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
+          if (parsed && parsed.disabled) {
+            return null;
+          }
           if (parsed && parsed.url && parsed.anonKey) {
             return {
               url: String(parsed.url).trim(),
@@ -858,7 +861,7 @@
     function openSyncModal() {
       const modal = document.getElementById('sync-modal');
       const errBox = document.getElementById('sync-modal-error');
-      const cfg = loadSupabaseConfig() || { url: '', anonKey: '', workspaceKey: 'default' };
+      const cfg = loadSupabaseConfig() || SUPABASE_DEFAULT_CONFIG || { url: '', anonKey: '', workspaceKey: 'default' };
 
       document.getElementById('supabase-url-input').value = cfg.url || '';
       document.getElementById('supabase-key-input').value = cfg.anonKey || '';
@@ -913,7 +916,7 @@
       teardownRealtime();
       supabaseClient = null;
       activeSupabaseConfig = null;
-      saveSupabaseConfig(null);
+      saveSupabaseConfig({ disabled: true });
       setSyncStatus('local');
       closeSyncModal();
       showToast('Disconnected from Supabase (using local storage)', 'gold');

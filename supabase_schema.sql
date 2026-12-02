@@ -22,6 +22,7 @@ create index if not exists tasks_workspace_sort_idx
 create or replace function public.set_tasks_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
