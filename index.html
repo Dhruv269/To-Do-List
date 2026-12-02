@@ -1,0 +1,1663 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Study &amp; Portfolio Live Task Tracker</title>
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Supabase JS Client v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Load Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            obsidian: '#0b1110',
+            surface: '#131c1a',
+            surfaceHover: '#182421',
+            ivory: '#f8fafc',
+            emeraldAccent: '#10b981',
+            goldAccent: '#eab308',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Custom scrollbar and subtle transitions for a tactile dark-mode aesthetic */
+    body {
+      background-color: #0b1110;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Smooth SVG ring transition */
+    .progress-ring-circle {
+      transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+
+    /* Custom checkbox pop animation */
+    @keyframes checkPop {
+      0% { transform: scale(0.8); }
+      50% { transform: scale(1.18); }
+      100% { transform: scale(1); }
+    }
+    .animate-check-pop {
+      animation: checkPop 0.25s ease-out forwards;
+    }
+
+    /* Subtle pulse for active timer */
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.25); }
+      50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    }
+    .timer-active-glow {
+      animation: pulseBorder 2s infinite;
+    }
+
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b1110;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1f2e2b;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #2d423e;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#0b1110] text-[#f8fafc] antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Confetti Overlay Canvas (pointer-events-none so it never blocks clicks) -->
+  <canvas id="confetti-canvas" class="fixed inset-0 pointer-events-none z-50"></canvas>
+
+  <!-- Toast Notification Banner (Replaces alert) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-40 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Supabase Cloud Sync Settings Modal -->
+  <div id="sync-modal" class="hidden fixed inset-0 z-50 items-center justify-center p-4 bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+    <div class="w-full max-w-lg bg-[#131c1a] border border-emerald-500/30 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="sync-modal-title" class="text-base sm:text-lg font-bold text-[#f8fafc]">Supabase Cloud Database Sync</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Sync your tasks across devices in real time. Saved locally if disconnected.</p>
+        </div>
+        <button type="button" id="close-sync-modal-btn" aria-label="Close modal"
+          class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-3 rounded-xl bg-[#0b1110]/80 border border-white/5 text-xs text-slate-300 space-y-1">
+        <p class="font-semibold text-emerald-400">Quick Setup:</p>
+        <p>1. Run <code class="px-1.5 py-0.5 rounded bg-white/5 text-yellow-300">supabase_schema.sql</code> in your Supabase SQL Editor.</p>
+        <p>2. Paste your <span class="text-white font-medium">Project URL</span> and <span class="text-white font-medium">anon public key</span> from Project Settings → API.</p>
+        <p>3. Use the same <span class="text-white font-medium">Workspace Key</span> on all your devices to share this list.</p>
+      </div>
+
+      <form id="sync-config-form" class="space-y-3">
+        <div>
+          <label for="supabase-url-input" class="block text-xs font-medium text-slate-300 mb-1">Supabase Project URL</label>
+          <input id="supabase-url-input" type="url" placeholder="https://your-project-id.supabase.co"
+            class="w-full h-10 px-3 rounded-xl bg-[#0b1110] border border-white/10 text-sm text-[#f8fafc] placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors" />
+        </div>
+
+        <div>
+          <label for="supabase-key-input" class="block text-xs font-medium text-slate-300 mb-1">Supabase Anon Public Key</label>
+          <input id="supabase-key-input" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+            class="w-full h-10 px-3 rounded-xl bg-[#0b1110] border border-white/10 text-sm text-[#f8fafc] placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors" />
+        </div>
+
+        <div>
+          <label for="supabase-workspace-input" class="block text-xs font-medium text-slate-300 mb-1">Workspace Key</label>
+          <input id="supabase-workspace-input" type="text" placeholder="default"
+            class="w-full h-10 px-3 rounded-xl bg-[#0b1110] border border-white/10 text-sm text-[#f8fafc] placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors" />
+        </div>
+
+        <p id="sync-modal-error" class="hidden text-xs text-rose-400 bg-rose-950/40 border border-rose-500/30 rounded-lg px-3 py-2"></p>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <button type="button" id="disconnect-supabase-btn"
+            class="px-3 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-950/40 border border-rose-500/20 transition-all">
+            Disconnect (Local Only)
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" id="cancel-sync-modal-btn"
+              class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 transition-all">
+              Cancel
+            </button>
+            <button type="submit" id="save-sync-btn"
+              class="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-yellow-400 text-[#0b1110] transition-all active:scale-95">
+              Save &amp; Sync
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Container -->
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- Top Header & Compact Pomodoro Focus Timer -->
+    <header class="bg-[#131c1a] border border-emerald-950/80 rounded-2xl p-4 sm:p-5 shadow-xl shadow-black/30 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <!-- Brand / Title -->
+      <div class="flex items-start sm:items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500/20 to-yellow-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-[#f8fafc]">Daily Study &amp; Portfolio Tracker</h1>
+            <button type="button" id="sync-status-btn" title="Configure Supabase Cloud Sync"
+              class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-500/10 text-slate-300 border border-white/10 hover:border-emerald-500/40 transition-all">
+              <span id="sync-status-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+              <span id="sync-status-label">Local Only</span>
+            </button>
+          </div>
+          <p id="current-date-label" class="text-xs sm:text-sm text-slate-400 mt-0.5">Focused execution across M1, Physics, S&amp;AI, FOP/PSP &amp; Portfolio</p>
+        </div>
+      </div>
+
+      <!-- Built-in Compact Focus Timer -->
+      <div id="timer-card" class="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 bg-[#0b1110]/90 border border-emerald-900/60 rounded-xl px-3.5 py-2.5 transition-all">
+        <!-- Mode Switcher -->
+        <div class="flex items-center bg-[#131c1a] p-1 rounded-lg border border-white/5">
+          <button id="mode-focus-btn" type="button" onclick="setTimerMode('focus')"
+            class="px-2.5 py-1 rounded-md text-xs font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            25m Focus
+          </button>
+          <button id="mode-break-btn" type="button" onclick="setTimerMode('break')"
+            class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+            5m Break
+          </button>
+        </div>
+
+        <!-- Digital Countdown -->
+        <div class="px-2 font-mono text-xl sm:text-2xl font-bold tracking-wider text-yellow-400 tabular-nums" id="timer-display">
+          25:00
+        </div>
+
+        <!-- Timer Controls -->
+        <div class="flex items-center gap-1.5">
+          <button id="timer-toggle-btn" type="button" onclick="toggleTimer()"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-[#0b1110] transition-all active:scale-95">
+            <svg id="timer-play-icon" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />
+            </svg>
+            <span id="timer-toggle-label">Start</span>
+          </button>
+          <button type="button" onclick="resetTimer()" title="Reset Timer"
+            class="p-1.5 rounded-lg text-slate-400 hover:text-[#f8fafc] hover:bg-white/5 border border-white/5 transition-all active:scale-95">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 100% Completion Celebration Banner (Hidden until 100%) -->
+    <div id="celebration-banner" class="hidden rounded-2xl bg-gradient-to-r from-emerald-950/90 via-[#131c1a] to-yellow-950/80 border border-yellow-500/40 p-4 sm:p-5 shadow-lg shadow-emerald-950/40 flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl bg-yellow-500/20 border border-yellow-400/40 flex items-center justify-center text-xl shrink-0">
+          🏆
+        </div>
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-yellow-300">All Tasks Completed! 100% Mastery Achieved</h2>
+          <p class="text-xs sm:text-sm text-emerald-200/80">Every study module and portfolio milestone for today is checked off. Stellar focus!</p>
+        </div>
+      </div>
+      <button type="button" onclick="triggerConfetti()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-300 border border-yellow-500/40 transition-all shrink-0">
+        Celebrate Again ✨
+      </button>
+    </div>
+
+    <!-- Live Overall Progress Dashboard -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+      <!-- Overall Ring & Bar Card -->
+      <div class="lg:col-span-5 bg-[#131c1a] border border-white/10 rounded-2xl p-5 flex flex-col justify-between shadow-lg">
+        <div class="flex items-center justify-between gap-4">
+          <div class="space-y-1">
+            <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Overall Completion</span>
+            <div class="flex items-baseline gap-2">
+              <span id="overall-count" class="text-3xl sm:text-4xl font-extrabold text-[#f8fafc] tabular-nums">0 / 13</span>
+              <span class="text-xs text-slate-400">tasks done</span>
+            </div>
+            <p id="overall-status-text" class="text-xs text-slate-400 pt-1">Ready to start your first sprint.</p>
+          </div>
+
+          <!-- Circular SVG Percentage Ring -->
+          <div class="relative w-24 h-24 shrink-0 flex items-center justify-center">
+            <svg class="w-24 h-24" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="40" stroke="#1e2d2a" stroke-width="9" fill="transparent" />
+              <circle id="overall-ring" class="progress-ring-circle" cx="50" cy="50" r="40"
+                stroke="url(#emeraldGoldGrad)" stroke-width="9" stroke-linecap="round" fill="transparent"
+                stroke-dasharray="251.327" stroke-dashoffset="251.327" />
+              <defs>
+                <linearGradient id="emeraldGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#10b981" />
+                  <stop offset="100%" stop-color="#eab308" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span id="overall-percent" class="text-lg font-extrabold text-[#f8fafc] tabular-nums">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Linear Progress Bar -->
+        <div class="mt-5 space-y-1.5">
+          <div class="flex justify-between text-xs text-slate-400">
+            <span>Daily Momentum</span>
+            <span id="remaining-count" class="text-yellow-400 font-medium">13 remaining</span>
+          </div>
+          <div class="w-full h-2.5 bg-[#0b1110] rounded-full overflow-hidden border border-white/5 p-0.5">
+            <div id="overall-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-yellow-400 transition-all duration-500 ease-out" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Per-Subject Mini Progress Cards -->
+      <div class="lg:col-span-7 bg-[#131c1a] border border-white/10 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-yellow-400">Subject &amp; Portfolio Breakdown</span>
+          <span class="text-xs text-slate-400">Click a track to filter</span>
+        </div>
+        <div id="category-progress-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Controls: Category Filter Pills + Add New Task Bar + Reset -->
+    <section class="bg-[#131c1a] border border-white/10 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg">
+      <!-- Top Row: Filter Pills & Reset -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <!-- Category Pills -->
+        <div id="filter-pills" class="flex flex-wrap items-center gap-2">
+          <!-- Populated dynamically via JS -->
+        </div>
+
+        <!-- Reset Controls (Inline Safe Confirmation, no confirm()) -->
+        <div class="flex items-center gap-2 self-start md:self-auto">
+          <button id="reset-init-btn" type="button" onclick="showResetConfirm()"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-rose-300 bg-[#0b1110] hover:bg-rose-950/30 border border-white/10 hover:border-rose-500/30 transition-all">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            Reset Defaults
+          </button>
+
+          <div id="reset-confirm-box" class="hidden items-center gap-1.5 bg-rose-950/50 border border-rose-500/40 rounded-xl px-2.5 py-1">
+            <span class="text-xs text-rose-200 font-medium">Restore original tasks?</span>
+            <button type="button" onclick="confirmResetDefaults()" class="px-2 py-0.5 rounded-lg text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white transition-all">
+              Yes
+            </button>
+            <button type="button" onclick="hideResetConfirm()" class="px-2 py-0.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition-all">
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Row: Add New Task Form -->
+      <form id="add-task-form" onsubmit="handleAddTask(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2 border-t border-white/5">
+        <div class="sm:col-span-3">
+          <label for="new-task-category" class="sr-only">Category</label>
+          <select id="new-task-category"
+            class="w-full h-10 px-3 rounded-xl bg-[#0b1110] border border-white/10 text-sm text-[#f8fafc] focus:outline-none focus:border-emerald-500 transition-colors">
+            <option value="M1">M1</option>
+            <option value="Physics">Physics</option>
+            <option value="S&AI">S&amp;AI</option>
+            <option value="FOP / PSP">FOP / PSP</option>
+            <option value="Portfolio">Portfolio</option>
+          </select>
+        </div>
+
+        <div class="sm:col-span-4">
+          <label for="new-task-title" class="sr-only">Task Title</label>
+          <input id="new-task-title" type="text" required placeholder="Task title (e.g., Euler's Totient Practice)"
+            class="w-full h-10 px-3.5 rounded-xl bg-[#0b1110] border border-white/10 text-sm text-[#f8fafc] placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors" />
+        </div>
+
+        <div class="sm:col-span-3">
+          <label for="new-task-details" class="sr-only">Task Details</label>
+          <input id="new-task-details" type="text" placeholder="Optional details or sub-topics..."
+            class="w-full h-10 px-3.5 rounded-xl bg-[#0b1110] border border-white/10 text-sm text-[#f8fafc] placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors" />
+        </div>
+
+        <div class="sm:col-span-2">
+          <button type="submit"
+            class="w-full h-10 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-yellow-400 text-[#0b1110] font-bold text-sm flex items-center justify-center gap-1.5 shadow-md shadow-emerald-950/50 transition-all active:scale-95">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            Add Task
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Task List Container -->
+    <main id="task-sections-container" class="space-y-5 pb-10">
+      <!-- Categorized Task Cards rendered dynamically via JS -->
+    </main>
+
+  </div>
+
+  <script>
+    /**
+     * Optional hardcoded Supabase credentials.
+     * Leave blank to configure from the "Local Only / Supabase Live" pill in the header.
+     */
+    const SUPABASE_DEFAULT_CONFIG = {
+      url: '',
+      anonKey: '',
+      workspaceKey: 'default',
+    };
+
+    const APP_TITLE = 'Study & Portfolio Live Task Tracker';
+    const STORAGE_KEY = 'study_portfolio_tracker_v1';
+    const SUPABASE_CONFIG_KEY = 'study_portfolio_supabase_config_v1';
+
+    /**
+     * Category metadata & distinct color tokens
+     */
+    const CATEGORIES = {
+      'M1': {
+        label: 'M1',
+        accentHex: '#3b82f6',
+        badgeBg: 'bg-blue-500/15',
+        badgeText: 'text-blue-400',
+        badgeBorder: 'border-blue-500/30',
+        barBg: 'bg-blue-500',
+        leftBorder: 'border-l-blue-500',
+        checkboxChecked: 'peer-checked:bg-blue-500 peer-checked:border-blue-500',
+      },
+      'Physics': {
+        label: 'Physics',
+        accentHex: '#10b981',
+        badgeBg: 'bg-emerald-500/15',
+        badgeText: 'text-emerald-400',
+        badgeBorder: 'border-emerald-500/30',
+        barBg: 'bg-emerald-500',
+        leftBorder: 'border-l-emerald-500',
+        checkboxChecked: 'peer-checked:bg-emerald-500 peer-checked:border-emerald-500',
+      },
+      'S&AI': {
+        label: 'S&AI',
+        accentHex: '#a855f7',
+        badgeBg: 'bg-purple-500/15',
+        badgeText: 'text-purple-400',
+        badgeBorder: 'border-purple-500/30',
+        barBg: 'bg-purple-500',
+        leftBorder: 'border-l-purple-500',
+        checkboxChecked: 'peer-checked:bg-purple-500 peer-checked:border-purple-500',
+      },
+      'FOP / PSP': {
+        label: 'FOP / PSP',
+        accentHex: '#eab308',
+        badgeBg: 'bg-amber-500/15',
+        badgeText: 'text-amber-400',
+        badgeBorder: 'border-amber-500/30',
+        barBg: 'bg-amber-500',
+        leftBorder: 'border-l-amber-500',
+        checkboxChecked: 'peer-checked:bg-amber-500 peer-checked:border-amber-500',
+      },
+      'Portfolio': {
+        label: 'Portfolio',
+        accentHex: '#f43f5e',
+        badgeBg: 'bg-rose-500/15',
+        badgeText: 'text-rose-400',
+        badgeBorder: 'border-rose-500/30',
+        barBg: 'bg-rose-500',
+        leftBorder: 'border-l-rose-500',
+        checkboxChecked: 'peer-checked:bg-rose-500 peer-checked:border-rose-500',
+      },
+    };
+
+    /**
+     * Pre-loaded Default Tasks matching syllabus & portfolio goals
+     */
+    const DEFAULT_TASKS = [
+      {
+        id: 'm1-1',
+        category: 'M1',
+        title: 'Modulo Arithmetic',
+        details: 'Division vs. modulo difference, standard remainders, cyclic patterns in modulo, congruence classes, properties of modulo arithmetic, and computation in modular arithmetic.',
+        completed: false,
+      },
+      {
+        id: 'm1-2',
+        category: 'M1',
+        title: 'Output Practice',
+        details: 'Solve remainder, cyclic-pattern, congruence, and modular-computation questions from scratch.',
+        completed: false,
+      },
+      {
+        id: 'phys-1',
+        category: 'Physics',
+        title: 'NLMs & FBDs',
+        details: 'Forces and types, Newton\'s Laws of Motion, frames of reference, pseudo forces and inertia, and Free Body Diagrams (Focused recall—39/40 score).',
+        completed: false,
+      },
+      {
+        id: 'phys-2',
+        category: 'Physics',
+        title: 'Friction',
+        details: 'Friction types, normal and coefficient of friction, multi-dimensional FBDs with friction, and multi-dimensional NLM + friction problems (Focused recall & problem-check).',
+        completed: false,
+      },
+      {
+        id: 'phys-3',
+        category: 'Physics',
+        title: 'Rigid Bodies & Joints',
+        details: 'Introduction to mechanisms, rigid bodies, links and joints, types of joints, lower pair vs. higher pair, mechanisms vs. manipulators.',
+        completed: false,
+      },
+      {
+        id: 'phys-4',
+        category: 'Physics',
+        title: 'Sketches & Comparison',
+        details: 'Create simple labelled sketches and a comparison table of joint types/pairs.',
+        completed: false,
+      },
+      {
+        id: 'sai-1',
+        category: 'S&AI',
+        title: 'Lecture 8',
+        details: 'Compiler vs. Interpreter.',
+        completed: false,
+      },
+      {
+        id: 'sai-2',
+        category: 'S&AI',
+        title: 'Lecture 9 - Number Representation & Data Encoding',
+        details: 'Decimal, Binary, and Hexadecimal number systems and number system conversions.',
+        completed: false,
+      },
+      {
+        id: 'sai-3',
+        category: 'S&AI',
+        title: 'Lecture 10 - Git',
+        details: 'Repository, Git fundamentals, and core Git commands.',
+        completed: false,
+      },
+      {
+        id: 'fop-1',
+        category: 'FOP / PSP',
+        title: 'For & While Loops',
+        details: 'Practice for loops and while loops; give extra practice to while-loop conditions, updates, termination, tracing, and avoiding infinite loops.',
+        completed: false,
+      },
+      {
+        id: 'fop-2',
+        category: 'FOP / PSP',
+        title: 'Dry-Run Equivalence',
+        details: 'Write equivalent for-loop and while-loop solutions where appropriate; dry-run each iteration.',
+        completed: false,
+      },
+      {
+        id: 'port-1',
+        category: 'Portfolio',
+        title: 'Core Layout & Responsiveness',
+        details: 'Refine portfolio structure, styling, and verify responsive breakpoints (360px, 767px, 768px, 1280px).',
+        completed: false,
+      },
+      {
+        id: 'port-2',
+        category: 'Portfolio',
+        title: 'Project Showcase',
+        details: 'Add/update project case studies, live deployments, and GitHub links (Venjix, NammaSpace, Astrashop).',
+        completed: false,
+      },
+    ];
+
+    let tasks = [];
+    let activeFilter = 'All';
+    let wasAllCompleted = false;
+    let lastToggledTaskId = null;
+
+    // Supabase runtime state
+    let supabaseClient = null;
+    let realtimeChannel = null;
+    let activeSupabaseConfig = null;
+
+    function cloneDefaults() {
+      return DEFAULT_TASKS.map((t, index) => ({ ...t, sort_order: index }));
+    }
+
+    function generateTaskId() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+      }
+      return 'custom-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function normalizeTask(raw, fallbackIndex = 0) {
+      const validCategory = Object.prototype.hasOwnProperty.call(CATEGORIES, raw?.category)
+        ? raw.category
+        : 'M1';
+      return {
+        id: String(raw?.id || generateTaskId()),
+        category: validCategory,
+        title: String(raw?.title || 'Untitled Task'),
+        details: String(raw?.details || ''),
+        completed: Boolean(raw?.completed),
+        sort_order: Number.isFinite(Number(raw?.sort_order)) ? Number(raw.sort_order) : fallbackIndex,
+      };
+    }
+
+    function sortTasks(list) {
+      return [...list].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    }
+
+    /**
+     * Load tasks from localStorage; distinguish null (first run) from [] (user cleared all tasks)
+     */
+    function loadTasks() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw !== null) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            tasks = sortTasks(parsed.map((item, idx) => normalizeTask(item, idx)));
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Could not read localStorage, loading defaults:', err);
+      }
+      tasks = cloneDefaults();
+      saveTasks();
+    }
+
+    /**
+     * Save current task list to localStorage
+     */
+    function saveTasks() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+      } catch (err) {
+        console.warn('Could not write to localStorage:', err);
+      }
+    }
+
+    /* =========================================================================
+       SUPABASE CLOUD DATABASE INTEGRATION
+       ========================================================================= */
+    function loadSupabaseConfig() {
+      try {
+        const raw = localStorage.getItem(SUPABASE_CONFIG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.url && parsed.anonKey) {
+            return {
+              url: String(parsed.url).trim(),
+              anonKey: String(parsed.anonKey).trim(),
+              workspaceKey: String(parsed.workspaceKey || 'default').trim() || 'default',
+            };
+          }
+        }
+      } catch (err) {
+        console.warn('Could not read Supabase config:', err);
+      }
+
+      if (SUPABASE_DEFAULT_CONFIG.url && SUPABASE_DEFAULT_CONFIG.anonKey) {
+        return {
+          url: SUPABASE_DEFAULT_CONFIG.url.trim(),
+          anonKey: SUPABASE_DEFAULT_CONFIG.anonKey.trim(),
+          workspaceKey: (SUPABASE_DEFAULT_CONFIG.workspaceKey || 'default').trim() || 'default',
+        };
+      }
+      return null;
+    }
+
+    function saveSupabaseConfig(cfg) {
+      try {
+        if (!cfg) {
+          localStorage.removeItem(SUPABASE_CONFIG_KEY);
+        } else {
+          localStorage.setItem(SUPABASE_CONFIG_KEY, JSON.stringify(cfg));
+        }
+      } catch (err) {
+        console.warn('Could not persist Supabase config:', err);
+      }
+    }
+
+    function setSyncStatus(state, labelOverride = null) {
+      const btn = document.getElementById('sync-status-btn');
+      const dot = document.getElementById('sync-status-dot');
+      const label = document.getElementById('sync-status-label');
+      if (!btn || !dot || !label) return;
+
+      const styles = {
+        local: {
+          btn: 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-500/10 text-slate-300 border border-white/10 hover:border-emerald-500/40 transition-all',
+          dot: 'w-1.5 h-1.5 rounded-full bg-slate-400',
+          text: 'Local Only • Setup DB',
+        },
+        connecting: {
+          btn: 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-500/10 text-yellow-300 border border-yellow-500/25 transition-all',
+          dot: 'w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse',
+          text: 'Connecting...',
+        },
+        live: {
+          btn: 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 hover:border-emerald-400/50 transition-all',
+          dot: 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse',
+          text: 'Supabase Live',
+        },
+        error: {
+          btn: 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-300 border border-rose-500/30 hover:border-rose-400/60 transition-all',
+          dot: 'w-1.5 h-1.5 rounded-full bg-rose-400',
+          text: 'Sync Error (Local)',
+        },
+      };
+
+      const chosen = styles[state] || styles.local;
+      btn.className = chosen.btn;
+      dot.className = chosen.dot;
+      label.textContent = labelOverride || chosen.text;
+    }
+
+    function teardownRealtime() {
+      if (supabaseClient && realtimeChannel) {
+        supabaseClient.removeChannel(realtimeChannel);
+      }
+      realtimeChannel = null;
+    }
+
+    function toDbRow(task, workspaceKey) {
+      return {
+        id: task.id,
+        workspace_key: workspaceKey,
+        category: task.category,
+        title: task.title,
+        details: task.details || '',
+        completed: Boolean(task.completed),
+        sort_order: Number.isFinite(Number(task.sort_order)) ? Number(task.sort_order) : 0,
+      };
+    }
+
+    async function connectSupabase(config, { showFeedback = false } = {}) {
+      teardownRealtime();
+      supabaseClient = null;
+      activeSupabaseConfig = null;
+
+      if (!config || !config.url || !config.anonKey) {
+        setSyncStatus('local');
+        return false;
+      }
+
+      if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+        setSyncStatus('error');
+        if (showFeedback) {
+          showToast('Supabase SDK unavailable (offline?) — saved locally', 'rose');
+        }
+        return false;
+      }
+
+      setSyncStatus('connecting');
+
+      try {
+        const client = window.supabase.createClient(config.url, config.anonKey);
+        const workspaceKey = config.workspaceKey || 'default';
+
+        const { data, error } = await client
+          .from('tasks')
+          .select('id, workspace_key, category, title, details, completed, sort_order')
+          .eq('workspace_key', workspaceKey)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true });
+
+        if (error) throw error;
+
+        if (Array.isArray(data) && data.length > 0) {
+          tasks = sortTasks(data.map((row, idx) => normalizeTask(row, idx)));
+          saveTasks();
+          renderAll();
+        } else if (tasks.length > 0) {
+          // Seed cloud workspace with current local tasks if cloud workspace is empty
+          const rows = tasks.map((t, idx) => toDbRow({ ...t, sort_order: idx }, workspaceKey));
+          const { error: seedErr } = await client
+            .from('tasks')
+            .upsert(rows, { onConflict: 'workspace_key,id' });
+          if (seedErr) throw seedErr;
+        }
+
+        supabaseClient = client;
+        activeSupabaseConfig = { ...config, workspaceKey };
+        subscribeRealtime(workspaceKey);
+        setSyncStatus('live', `Supabase Live (${workspaceKey})`);
+
+        if (showFeedback) {
+          showToast(`Connected to Supabase (${workspaceKey})`, 'emerald');
+        }
+        return true;
+      } catch (err) {
+        console.error('Supabase connection failed:', err);
+        setSyncStatus('error');
+        if (showFeedback) {
+          showToast(`Supabase error: ${err.message || 'Check URL/key & schema'}`, 'rose');
+        }
+        return false;
+      }
+    }
+
+    function subscribeRealtime(workspaceKey) {
+      if (!supabaseClient) return;
+      teardownRealtime();
+
+      realtimeChannel = supabaseClient
+        .channel(`tasks-sync-${workspaceKey}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'tasks',
+            filter: `workspace_key=eq.${workspaceKey}`,
+          },
+          (payload) => handleRealtimePayload(payload, workspaceKey)
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            setSyncStatus('live', `Supabase Live (${workspaceKey})`);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            setSyncStatus('error');
+          }
+        });
+    }
+
+    function handleRealtimePayload(payload, workspaceKey) {
+      if (!payload) return;
+
+      if (payload.eventType === 'INSERT' && payload.new) {
+        if (payload.new.workspace_key !== workspaceKey) return;
+        const incoming = normalizeTask(payload.new, tasks.length);
+        const idx = tasks.findIndex((t) => t.id === incoming.id);
+        if (idx === -1) {
+          tasks = sortTasks([...tasks, incoming]);
+        } else {
+          tasks[idx] = incoming;
+          tasks = sortTasks(tasks);
+        }
+        saveTasks();
+        renderAll();
+      } else if (payload.eventType === 'UPDATE' && payload.new) {
+        if (payload.new.workspace_key !== workspaceKey) return;
+        const incoming = normalizeTask(payload.new, 0);
+        const idx = tasks.findIndex((t) => t.id === incoming.id);
+        if (idx === -1) {
+          tasks = sortTasks([...tasks, incoming]);
+        } else {
+          const existing = tasks[idx];
+          if (
+            existing.completed === incoming.completed &&
+            existing.title === incoming.title &&
+            existing.details === incoming.details &&
+            existing.category === incoming.category &&
+            existing.sort_order === incoming.sort_order
+          ) {
+            return;
+          }
+          tasks[idx] = incoming;
+          tasks = sortTasks(tasks);
+        }
+        saveTasks();
+        renderAll();
+      } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+        const prevLen = tasks.length;
+        tasks = tasks.filter((t) => t.id !== payload.old.id);
+        if (tasks.length !== prevLen) {
+          saveTasks();
+          renderAll();
+        }
+      }
+    }
+
+    async function syncMutation(fn) {
+      if (!supabaseClient || !activeSupabaseConfig) return;
+      try {
+        await fn(supabaseClient, activeSupabaseConfig.workspaceKey);
+        setSyncStatus('live', `Supabase Live (${activeSupabaseConfig.workspaceKey})`);
+      } catch (err) {
+        console.error('Supabase sync error:', err);
+        setSyncStatus('error');
+        showToast('Cloud sync failed — kept locally', 'rose');
+      }
+    }
+
+    /* =========================================================================
+       CLOUD SYNC MODAL CONTROLS
+       ========================================================================= */
+    function openSyncModal() {
+      const modal = document.getElementById('sync-modal');
+      const errBox = document.getElementById('sync-modal-error');
+      const cfg = loadSupabaseConfig() || { url: '', anonKey: '', workspaceKey: 'default' };
+
+      document.getElementById('supabase-url-input').value = cfg.url || '';
+      document.getElementById('supabase-key-input').value = cfg.anonKey || '';
+      document.getElementById('supabase-workspace-input').value = cfg.workspaceKey || 'default';
+      errBox.classList.add('hidden');
+      errBox.textContent = '';
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSyncModal() {
+      const modal = document.getElementById('sync-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function handleSaveSyncConfig(event) {
+      event.preventDefault();
+      const url = document.getElementById('supabase-url-input').value.trim();
+      const anonKey = document.getElementById('supabase-key-input').value.trim();
+      const workspaceKey = document.getElementById('supabase-workspace-input').value.trim() || 'default';
+      const errBox = document.getElementById('sync-modal-error');
+      const saveBtn = document.getElementById('save-sync-btn');
+
+      if (!url || !anonKey) {
+        errBox.textContent = 'Please provide both the Supabase Project URL and Anon Public Key.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      errBox.classList.add('hidden');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Connecting...';
+
+      const newConfig = { url, anonKey, workspaceKey };
+      const ok = await connectSupabase(newConfig, { showFeedback: true });
+
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save & Sync';
+
+      if (ok) {
+        saveSupabaseConfig(newConfig);
+        closeSyncModal();
+      } else {
+        errBox.textContent = 'Could not connect. Verify your URL, Anon Key, and that supabase_schema.sql has been run.';
+        errBox.classList.remove('hidden');
+      }
+    }
+
+    function handleDisconnectSupabase() {
+      teardownRealtime();
+      supabaseClient = null;
+      activeSupabaseConfig = null;
+      saveSupabaseConfig(null);
+      setSyncStatus('local');
+      closeSyncModal();
+      showToast('Disconnected from Supabase (using local storage)', 'gold');
+    }
+
+    /* =========================================================================
+       TASK CRUD ACTIONS
+       ========================================================================= */
+    function toggleTask(id) {
+      const target = tasks.find((t) => t.id === id);
+      if (!target) return;
+      target.completed = !target.completed;
+      lastToggledTaskId = target.completed ? id : null;
+      saveTasks();
+      renderAll();
+
+      if (target.completed) {
+        showToast(`Completed: ${target.title}`, 'emerald');
+      }
+
+      syncMutation(async (client, workspaceKey) => {
+        const { error } = await client
+          .from('tasks')
+          .update({ completed: target.completed })
+          .eq('workspace_key', workspaceKey)
+          .eq('id', id);
+        if (error) throw error;
+      });
+    }
+
+    function deleteTask(id) {
+      const idx = tasks.findIndex((t) => t.id === id);
+      if (idx === -1) return;
+      const [removed] = tasks.splice(idx, 1);
+      lastToggledTaskId = null;
+      saveTasks();
+      renderAll();
+      showToast(`Removed "${removed.title}"`, 'rose');
+
+      syncMutation(async (client, workspaceKey) => {
+        const { error } = await client
+          .from('tasks')
+          .delete()
+          .eq('workspace_key', workspaceKey)
+          .eq('id', id);
+        if (error) throw error;
+      });
+    }
+
+    function handleAddTask(event) {
+      event.preventDefault();
+      const catEl = document.getElementById('new-task-category');
+      const titleEl = document.getElementById('new-task-title');
+      const detailsEl = document.getElementById('new-task-details');
+
+      const category = Object.prototype.hasOwnProperty.call(CATEGORIES, catEl.value) ? catEl.value : 'M1';
+      const title = titleEl.value.trim();
+      const details = detailsEl.value.trim();
+
+      if (!title) {
+        titleEl.value = '';
+        titleEl.focus();
+        showToast('Please enter a task title', 'rose');
+        return;
+      }
+
+      const nextSortOrder = tasks.length > 0
+        ? Math.max(...tasks.map((t) => t.sort_order ?? 0)) + 1
+        : 0;
+
+      const newTask = {
+        id: generateTaskId(),
+        category,
+        title,
+        details,
+        completed: false,
+        sort_order: nextSortOrder,
+      };
+
+      tasks.push(newTask);
+      lastToggledTaskId = null;
+      saveTasks();
+
+      if (activeFilter !== 'All' && activeFilter !== category) {
+        activeFilter = category;
+      }
+
+      titleEl.value = '';
+      detailsEl.value = '';
+      renderAll();
+      showToast(`Added to ${category}: ${title}`, 'gold');
+
+      syncMutation(async (client, workspaceKey) => {
+        const { error } = await client
+          .from('tasks')
+          .insert(toDbRow(newTask, workspaceKey));
+        if (error) throw error;
+      });
+    }
+
+    function setFilter(category) {
+      if (category !== 'All' && !Object.prototype.hasOwnProperty.call(CATEGORIES, category)) {
+        return;
+      }
+      activeFilter = category;
+      if (category !== 'All') {
+        const catSelect = document.getElementById('new-task-category');
+        if (catSelect) catSelect.value = category;
+      }
+      renderAll();
+    }
+
+    /* =========================================================================
+       SAFE INLINE RESET CONFIRMATION
+       ========================================================================= */
+    function showResetConfirm() {
+      document.getElementById('reset-init-btn').classList.add('hidden');
+      const box = document.getElementById('reset-confirm-box');
+      box.classList.remove('hidden');
+      box.classList.add('flex');
+    }
+
+    function hideResetConfirm() {
+      const box = document.getElementById('reset-confirm-box');
+      box.classList.add('hidden');
+      box.classList.remove('flex');
+      document.getElementById('reset-init-btn').classList.remove('hidden');
+    }
+
+    function confirmResetDefaults() {
+      tasks = cloneDefaults();
+      activeFilter = 'All';
+      wasAllCompleted = false;
+      lastToggledTaskId = null;
+      saveTasks();
+      hideResetConfirm();
+      renderAll();
+      showToast('Restored default syllabus & portfolio tasks', 'emerald');
+
+      syncMutation(async (client, workspaceKey) => {
+        const { error: delErr } = await client
+          .from('tasks')
+          .delete()
+          .eq('workspace_key', workspaceKey);
+        if (delErr) throw delErr;
+
+        const rows = tasks.map((t) => toDbRow(t, workspaceKey));
+        const { error: insErr } = await client.from('tasks').insert(rows);
+        if (insErr) throw insErr;
+      });
+    }
+
+    /* =========================================================================
+       RENDERING
+       ========================================================================= */
+    function renderAll() {
+      renderDashboard();
+      renderFilterPills();
+      renderTaskSections();
+      lastToggledTaskId = null;
+    }
+
+    function renderDashboard() {
+      const total = tasks.length;
+      const completed = tasks.filter((t) => t.completed).length;
+      const remaining = total - completed;
+      const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
+
+      document.getElementById('overall-count').textContent = `${completed} / ${total}`;
+      document.getElementById('overall-percent').textContent = `${pct}%`;
+      document.getElementById('remaining-count').textContent =
+        total === 0 ? '0 tasks' : remaining === 0 ? 'All done!' : `${remaining} remaining`;
+      document.getElementById('overall-bar').style.width = `${pct}%`;
+
+      const circumference = 251.327;
+      const offset = circumference - (pct / 100) * circumference;
+      document.getElementById('overall-ring').style.strokeDashoffset = offset;
+
+      const statusEl = document.getElementById('overall-status-text');
+      if (total === 0) {
+        statusEl.textContent = 'Add tasks below to begin tracking.';
+      } else if (pct === 0) {
+        statusEl.textContent = 'Ready to start your first sprint.';
+      } else if (pct < 40) {
+        statusEl.textContent = 'Solid start — keep building momentum.';
+      } else if (pct < 80) {
+        statusEl.textContent = 'Great pace! Over halfway through today’s plan.';
+      } else if (pct < 100) {
+        statusEl.textContent = 'Final stretch — finish strong!';
+      } else {
+        statusEl.textContent = '100% complete! Incredible discipline today.';
+      }
+
+      const celebBanner = document.getElementById('celebration-banner');
+      if (total > 0 && completed === total) {
+        celebBanner.classList.remove('hidden');
+        celebBanner.classList.add('flex');
+        if (!wasAllCompleted) {
+          triggerConfetti();
+          wasAllCompleted = true;
+        }
+      } else {
+        celebBanner.classList.add('hidden');
+        celebBanner.classList.remove('flex');
+        wasAllCompleted = false;
+      }
+
+      const grid = document.getElementById('category-progress-grid');
+      grid.innerHTML = Object.keys(CATEGORIES)
+        .map((catKey) => {
+          const meta = CATEGORIES[catKey];
+          const catTasks = tasks.filter((t) => t.category === catKey);
+          const catDone = catTasks.filter((t) => t.completed).length;
+          const catTotal = catTasks.length;
+          const catPct = catTotal === 0 ? 0 : Math.round((catDone / catTotal) * 100);
+          const isSelected = activeFilter === catKey;
+
+          return `
+            <button type="button" data-filter="${escapeHtml(catKey)}"
+              class="text-left p-3 rounded-xl bg-[#0b1110]/85 hover:bg-[#182421] border ${
+                isSelected ? 'border-yellow-400/60 ring-1 ring-yellow-400/30' : 'border-white/5'
+              } transition-all group">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="inline-flex items-center gap-1.5 text-xs font-semibold ${meta.badgeText}">
+                  <span class="w-2 h-2 rounded-full ${meta.barBg}"></span>
+                  ${escapeHtml(meta.label)}
+                </span>
+                <span class="text-xs font-mono font-semibold text-slate-300 tabular-nums">${catDone}/${catTotal}</span>
+              </div>
+              <div class="w-full h-1.5 bg-[#131c1a] rounded-full overflow-hidden">
+                <div class="h-full rounded-full ${meta.barBg} transition-all duration-500" style="width: ${catPct}%"></div>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function renderFilterPills() {
+      const container = document.getElementById('filter-pills');
+      const pillKeys = ['All', ...Object.keys(CATEGORIES)];
+
+      container.innerHTML = pillKeys
+        .map((key) => {
+          const count =
+            key === 'All' ? tasks.length : tasks.filter((t) => t.category === key).length;
+          const active = activeFilter === key;
+          const activeClasses =
+            'bg-gradient-to-r from-emerald-500/20 to-yellow-500/20 text-[#f8fafc] border-emerald-400/50 shadow-sm';
+          const inactiveClasses =
+            'bg-[#0b1110] text-slate-400 hover:text-slate-200 border-white/10 hover:border-white/20';
+
+          return `
+            <button type="button" data-filter="${escapeHtml(key)}"
+              class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                active ? activeClasses : inactiveClasses
+              }">
+              <span>${escapeHtml(key)}</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[11px] ${
+                active ? 'bg-emerald-500/25 text-emerald-300' : 'bg-white/5 text-slate-400'
+              } tabular-nums">${count}</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function renderTaskSections() {
+      const container = document.getElementById('task-sections-container');
+
+      if (activeFilter === 'All' && tasks.length === 0) {
+        container.innerHTML = `
+          <div class="bg-[#131c1a] border border-dashed border-white/15 rounded-2xl p-8 text-center space-y-3">
+            <p class="text-sm text-slate-300 font-medium">Your task list is currently empty.</p>
+            <p class="text-xs text-slate-400">Add a new task above or restore your default study &amp; portfolio syllabus.</p>
+            <button type="button" onclick="confirmResetDefaults()"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-all">
+              Restore Default Tasks
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      const categoriesToRender =
+        activeFilter === 'All' ? Object.keys(CATEGORIES) : [activeFilter];
+
+      const sectionsHtml = categoriesToRender
+        .map((catKey) => {
+          const meta = CATEGORIES[catKey];
+          if (!meta) return '';
+          const catTasks = tasks.filter((t) => t.category === catKey);
+
+          if (catTasks.length === 0 && activeFilter === 'All') {
+            return '';
+          }
+
+          const doneCount = catTasks.filter((t) => t.completed).length;
+
+          const itemsHtml =
+            catTasks.length === 0
+              ? `<div class="p-6 text-center text-sm text-slate-400 bg-[#0b1110]/50 rounded-xl border border-dashed border-white/10">
+                   No tasks in <span class="font-semibold text-slate-200">${escapeHtml(meta.label)}</span> yet. Add one above!
+                 </div>`
+              : catTasks
+                  .map((task) => {
+                    const safeId = escapeHtml(task.id);
+                    const shouldPop = task.completed && task.id === lastToggledTaskId;
+
+                    return `
+                      <div class="group relative flex items-start gap-3.5 p-4 rounded-xl bg-[#0b1110]/80 hover:bg-[#16211e] border border-white/5 hover:border-white/15 border-l-4 ${
+                        meta.leftBorder
+                      } transition-all duration-200 ${task.completed ? 'opacity-65' : ''}">
+
+                        <!-- Custom Interactive Checkbox -->
+                        <label class="relative flex items-center justify-center mt-0.5 cursor-pointer select-none shrink-0">
+                          <input type="checkbox" ${task.completed ? 'checked' : ''}
+                            data-action="toggle" data-task-id="${safeId}"
+                            class="peer sr-only" />
+                          <div class="w-5 h-5 rounded-md border-2 border-slate-500 bg-[#131c1a] flex items-center justify-center transition-all ${
+                            meta.checkboxChecked
+                          } peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-400"></div>
+                          <svg class="pointer-events-none absolute w-3.5 h-3.5 text-[#0b1110] stroke-[3] transition-transform ${
+                            task.completed ? (shouldPop ? 'scale-100 animate-check-pop' : 'scale-100') : 'scale-0'
+                          }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                          </svg>
+                        </label>
+
+                        <!-- Task Content -->
+                        <div role="button" tabindex="0" data-action="toggle" data-task-id="${safeId}"
+                          class="flex-1 min-w-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-md">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="text-sm sm:text-base font-semibold leading-snug transition-all ${
+                              task.completed
+                                ? 'line-through text-slate-400'
+                                : 'text-[#f8fafc]'
+                            }">
+                              ${escapeHtml(task.title)}
+                            </h3>
+                            ${
+                              task.completed
+                                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">Done</span>`
+                                : ''
+                            }
+                          </div>
+                          ${
+                            task.details
+                              ? `<p class="mt-1 text-xs sm:text-sm leading-relaxed ${
+                                  task.completed ? 'line-through text-slate-500' : 'text-slate-300/90'
+                                }">${escapeHtml(task.details)}</p>`
+                              : ''
+                          }
+                        </div>
+
+                        <!-- Delete Button -->
+                        <button type="button" data-action="delete" data-task-id="${safeId}"
+                          aria-label="Delete task ${escapeHtml(task.title)}" title="Delete task"
+                          class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all shrink-0">
+                          <svg class="w-4 h-4 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        </button>
+                      </div>
+                    `;
+                  })
+                  .join('');
+
+          return `
+            <section class="bg-[#131c1a] border border-white/10 rounded-2xl p-4 sm:p-5 shadow-lg space-y-3.5">
+              <div class="flex items-center justify-between gap-2 pb-2 border-b border-white/5">
+                <div class="flex items-center gap-2.5">
+                  <span class="px-2.5 py-1 rounded-lg text-xs font-bold tracking-wide border ${meta.badgeBg} ${meta.badgeText} ${meta.badgeBorder}">
+                    ${escapeHtml(meta.label)}
+                  </span>
+                  <span class="text-xs text-slate-400 font-medium">
+                    ${doneCount} of ${catTasks.length} completed
+                  </span>
+                </div>
+                ${
+                  doneCount === catTasks.length && catTasks.length > 0
+                    ? `<span class="text-xs font-semibold text-emerald-400">Section Complete ✓</span>`
+                    : ''
+                }
+              </div>
+              <div class="space-y-2.5">
+                ${itemsHtml}
+              </div>
+            </section>
+          `;
+        })
+        .join('');
+
+      container.innerHTML = sectionsHtml;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, tone = 'emerald') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const borderClass =
+        tone === 'gold'
+          ? 'border-yellow-500/40 text-yellow-200'
+          : tone === 'rose'
+          ? 'border-rose-500/40 text-rose-200'
+          : 'border-emerald-500/40 text-emerald-200';
+
+      toast.className = `px-4 py-2.5 rounded-xl bg-[#131c1a]/95 backdrop-blur border ${borderClass} text-xs font-medium shadow-xl transition-all duration-300 translate-y-2 opacity-0`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 2400);
+    }
+
+    /* =========================================================================
+       BUILT-IN POMODORO FOCUS TIMER (Timestamp-accurate across background tabs)
+       ========================================================================= */
+    let timerMode = 'focus'; // 'focus' | 'break'
+    let timerSeconds = 25 * 60;
+    let timerEndTime = null;
+    let timerInterval = null;
+    let isTimerRunning = false;
+
+    function formatTime(secs) {
+      const m = Math.floor(secs / 60);
+      const s = secs % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function updateTimerUI() {
+      const formatted = formatTime(timerSeconds);
+      document.getElementById('timer-display').textContent = formatted;
+      document.title = isTimerRunning ? `${formatted} • ${APP_TITLE}` : APP_TITLE;
+
+      const toggleLabel = document.getElementById('timer-toggle-label');
+      const playIcon = document.getElementById('timer-play-icon');
+      const timerCard = document.getElementById('timer-card');
+
+      if (isTimerRunning) {
+        toggleLabel.textContent = 'Pause';
+        playIcon.innerHTML =
+          '<path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z" />';
+        timerCard.classList.add('timer-active-glow', 'border-emerald-500/50');
+      } else {
+        toggleLabel.textContent = 'Start';
+        playIcon.innerHTML =
+          '<path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />';
+        timerCard.classList.remove('timer-active-glow', 'border-emerald-500/50');
+      }
+
+      const focusBtn = document.getElementById('mode-focus-btn');
+      const breakBtn = document.getElementById('mode-break-btn');
+      if (timerMode === 'focus') {
+        focusBtn.className =
+          'px-2.5 py-1 rounded-md text-xs font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        breakBtn.className =
+          'px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition-all';
+      } else {
+        breakBtn.className =
+          'px-2.5 py-1 rounded-md text-xs font-semibold transition-all bg-yellow-500/20 text-yellow-300 border border-yellow-500/30';
+        focusBtn.className =
+          'px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition-all';
+      }
+    }
+
+    function setTimerMode(mode) {
+      pauseTimer();
+      timerMode = mode;
+      timerSeconds = mode === 'focus' ? 25 * 60 : 5 * 60;
+      updateTimerUI();
+    }
+
+    function toggleTimer() {
+      if (isTimerRunning) {
+        pauseTimer();
+      } else {
+        startTimer();
+      }
+    }
+
+    function tickTimer() {
+      if (!isTimerRunning || timerEndTime === null) return;
+      const remaining = Math.max(0, Math.ceil((timerEndTime - Date.now()) / 1000));
+      timerSeconds = remaining;
+
+      if (remaining <= 0) {
+        const finishedMode = timerMode;
+        pauseTimer();
+        playGentleChime();
+        showToast(
+          finishedMode === 'focus'
+            ? 'Focus session complete! Time for a 5m break.'
+            : 'Break finished! Ready for another sprint.',
+          'gold'
+        );
+        setTimerMode(finishedMode === 'focus' ? 'break' : 'focus');
+      } else {
+        const formatted = formatTime(timerSeconds);
+        document.getElementById('timer-display').textContent = formatted;
+        document.title = `${formatted} • ${APP_TITLE}`;
+      }
+    }
+
+    function startTimer() {
+      if (isTimerRunning) return;
+      isTimerRunning = true;
+      timerEndTime = Date.now() + timerSeconds * 1000;
+      updateTimerUI();
+      timerInterval = setInterval(tickTimer, 500);
+    }
+
+    function pauseTimer() {
+      if (isTimerRunning && timerEndTime !== null) {
+        timerSeconds = Math.max(0, Math.ceil((timerEndTime - Date.now()) / 1000));
+      }
+      isTimerRunning = false;
+      timerEndTime = null;
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      updateTimerUI();
+    }
+
+    function resetTimer() {
+      pauseTimer();
+      timerSeconds = timerMode === 'focus' ? 25 * 60 : 5 * 60;
+      updateTimerUI();
+    }
+
+    function playGentleChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const notes = [523.25, 659.25, 783.99]; // C5, E5, G5
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.14);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.14 + 0.6);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + i * 0.14);
+          osc.stop(ctx.currentTime + i * 0.14 + 0.65);
+        });
+        setTimeout(() => {
+          ctx.close().catch(() => {});
+        }, 1200);
+      } catch (e) {
+        // Ignore if audio context blocked
+      }
+    }
+
+    /* =========================================================================
+       LIGHTWEIGHT CONFETTI CELEBRATION (Single RAF + HiDPI aware)
+       ========================================================================= */
+    let confettiAnimationId = null;
+
+    function sizeConfettiCanvas() {
+      const canvas = document.getElementById('confetti-canvas');
+      if (!canvas) return null;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      canvas.style.width = `${window.innerWidth}px`;
+      canvas.style.height = `${window.innerHeight}px`;
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { canvas, ctx };
+    }
+
+    function triggerConfetti() {
+      if (confettiAnimationId !== null) {
+        cancelAnimationFrame(confettiAnimationId);
+        confettiAnimationId = null;
+      }
+
+      const sized = sizeConfettiCanvas();
+      if (!sized) return;
+      const { ctx } = sized;
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+
+      const palette = ['#10b981', '#eab308', '#3b82f6', '#a855f7', '#f43f5e', '#f8fafc'];
+      const particles = Array.from({ length: 110 }, () => ({
+        x: Math.random() * width,
+        y: -20 - Math.random() * height * 0.4,
+        w: 6 + Math.random() * 6,
+        h: 4 + Math.random() * 5,
+        color: palette[Math.floor(Math.random() * palette.length)],
+        vx: (Math.random() - 0.5) * 4,
+        vy: 2.5 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.15,
+      }));
+
+      let frame = 0;
+      function animateConfetti() {
+        frame++;
+        ctx.clearRect(0, 0, width, height);
+        let active = false;
+
+        particles.forEach((p) => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.06;
+          p.rot += p.vRot;
+
+          if (p.y < height + 30) {
+            active = true;
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+            ctx.restore();
+          }
+        });
+
+        if (active && frame < 240) {
+          confettiAnimationId = requestAnimationFrame(animateConfetti);
+        } else {
+          ctx.clearRect(0, 0, width, height);
+          confettiAnimationId = null;
+        }
+      }
+
+      confettiAnimationId = requestAnimationFrame(animateConfetti);
+    }
+
+    /* =========================================================================
+       EVENT DELEGATION & INITIALIZATION
+       ========================================================================= */
+    function bindEventListeners() {
+      // Filter selection from breakdown cards and filter pills
+      document.getElementById('category-progress-grid').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-filter]');
+        if (btn) setFilter(btn.dataset.filter);
+      });
+
+      document.getElementById('filter-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-filter]');
+        if (btn) setFilter(btn.dataset.filter);
+      });
+
+      // Task toggle/delete delegation
+      const taskContainer = document.getElementById('task-sections-container');
+      taskContainer.addEventListener('change', (e) => {
+        const input = e.target.closest('input[data-action="toggle"]');
+        if (input) toggleTask(input.dataset.taskId);
+      });
+
+      taskContainer.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-action="delete"]');
+        if (delBtn) {
+          deleteTask(delBtn.dataset.taskId);
+          return;
+        }
+        const toggleEl = e.target.closest('div[data-action="toggle"]');
+        if (toggleEl) {
+          toggleTask(toggleEl.dataset.taskId);
+        }
+      });
+
+      taskContainer.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const toggleEl = e.target.closest('div[data-action="toggle"]');
+        if (toggleEl) {
+          e.preventDefault();
+          toggleTask(toggleEl.dataset.taskId);
+        }
+      });
+
+      // Sync modal controls
+      document.getElementById('sync-status-btn').addEventListener('click', openSyncModal);
+      document.getElementById('close-sync-modal-btn').addEventListener('click', closeSyncModal);
+      document.getElementById('cancel-sync-modal-btn').addEventListener('click', closeSyncModal);
+      document.getElementById('sync-config-form').addEventListener('submit', handleSaveSyncConfig);
+      document.getElementById('disconnect-supabase-btn').addEventListener('click', handleDisconnectSupabase);
+      document.getElementById('sync-modal').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeSyncModal();
+      });
+
+      // Keep timer accurate when returning to tab
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && isTimerRunning) tickTimer();
+      });
+
+      // Cross-tab localStorage sync when running in Local Only mode
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEY) {
+          loadTasks();
+          renderAll();
+        } else if (e.key === SUPABASE_CONFIG_KEY) {
+          connectSupabase(loadSupabaseConfig());
+        }
+      });
+
+      window.addEventListener('resize', sizeConfettiCanvas);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const dateEl = document.getElementById('current-date-label');
+      const now = new Date();
+      const formattedDate = now.toLocaleDateString('en-US', {
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+      dateEl.textContent = `${formattedDate} • M1, Physics, S&AI, FOP/PSP & Portfolio`;
+
+      bindEventListeners();
+      loadTasks();
+      wasAllCompleted = tasks.length > 0 && tasks.every((t) => t.completed);
+      updateTimerUI();
+      renderAll();
+
+      // Connect to Supabase automatically if configured
+      const savedConfig = loadSupabaseConfig();
+      if (savedConfig) {
+        connectSupabase(savedConfig);
+      } else {
+        setSyncStatus('local');
+      }
+    });
+  </script>
+</body>
+</html>
